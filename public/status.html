@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>GitHub ingest — status</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f1419;
+      --card: #1a2332;
+      --text: #e7ecf3;
+      --muted: #8b9bb4;
+      --accent: #3d8bfd;
+      --ok: #3fb950;
+      --err: #f85149;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f6f8fa;
+        --card: #ffffff;
+        --text: #1f2328;
+        --muted: #656d76;
+        --accent: #0969da;
+        --ok: #1a7f37;
+        --err: #cf222e;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 1.25rem;
+      padding-bottom: 2rem;
+      line-height: 1.5;
+      max-width: min(960px, 100%);
+      margin-inline: auto;
+      overflow-x: hidden;
+    }
+    h1 { font-size: 1.35rem; font-weight: 600; margin: 0 0 0.25rem; }
+    .sub { color: var(--muted); font-size: 0.875rem; margin-bottom: 1.25rem; }
+    .row { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-bottom: 1rem; }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      padding: 0.5rem 1rem;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    label { font-size: 0.875rem; color: var(--muted); display: flex; align-items: center; gap: 0.35rem; }
+    .banner {
+      padding: 0.65rem 0.85rem;
+      border-radius: 8px;
+      font-size: 0.875rem;
+      margin-bottom: 1rem;
+      display: none;
+    }
+    .banner.show { display: block; }
+    .banner.err { background: color-mix(in srgb, var(--err) 18%, transparent); color: var(--err); }
+    .banner.ok { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+      gap: 0.75rem;
+      margin-bottom: 1.5rem;
+    }
+    .card {
+      background: var(--card);
+      border-radius: 10px;
+      padding: 0.85rem 1rem;
+      border: 1px solid color-mix(in srgb, var(--muted) 25%, transparent);
+    }
+    .card .label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .card .value { font-size: 1.5rem; font-weight: 600; margin-top: 0.2rem; word-break: break-all; }
+    h2 { font-size: 1rem; font-weight: 600; margin: 1.5rem 0 0.75rem; }
+    .table-scroll {
+      width: 100%;
+      max-width: 100%;
+      overflow-x: auto;
+      overflow-y: visible;
+      -webkit-overflow-scrolling: touch;
+      margin-top: 0.25rem;
+      border-radius: 10px;
+      border: 1px solid color-mix(in srgb, var(--muted) 25%, transparent);
+      background: var(--card);
+      box-sizing: border-box;
+    }
+    .table-scroll table {
+      width: max-content;
+      min-width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8125rem;
+      background: transparent;
+      margin: 0;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.5rem 0.75rem;
+      border-bottom: 1px solid color-mix(in srgb, var(--muted) 20%, transparent);
+      vertical-align: top;
+    }
+    th { color: var(--muted); font-weight: 500; white-space: nowrap; }
+    td code { word-break: break-all; white-space: normal; }
+    th:nth-child(1), td:nth-child(1) { min-width: 7.5rem; }
+    th:nth-child(4), td:nth-child(4) { min-width: 10rem; max-width: 14rem; }
+    th:nth-child(6), td:nth-child(6) { min-width: 8rem; max-width: 16rem; word-break: break-word; }
+    tr:last-child td { border-bottom: none; }
+    code { font-size: 0.8em; }
+    .meta { font-size: 0.75rem; color: var(--muted); margin-top: 1rem; }
+    .pager {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem 1rem;
+      margin: 0 0 1.5rem;
+      padding: 0.65rem 0.85rem;
+      padding-bottom: 0.85rem;
+      font-size: 0.875rem;
+      color: var(--muted);
+      background: color-mix(in srgb, var(--card) 55%, transparent);
+      border-radius: 10px;
+      border: 1px solid color-mix(in srgb, var(--muted) 18%, transparent);
+    }
+    .pager button.secondary {
+      background: color-mix(in srgb, var(--card) 80%, var(--muted));
+      color: var(--text);
+    }
+    .pager select {
+      padding: 0.35rem 0.5rem;
+      border-radius: 6px;
+      border: 1px solid color-mix(in srgb, var(--muted) 35%, transparent);
+      background: var(--card);
+      color: var(--text);
+      font-size: 0.875rem;
+    }
+  </style>
+</head>
+<body>
+  <h1>GitHub push ingest — status</h1>
+  <p class="sub">Reads from <code>/api/v1/stats</code> and paginated <code>/api/v1/push_events</code>. Same origin as this page.</p>
+
+  <div id="banner" class="banner" role="status"></div>
+
+  <div class="row">
+    <button type="button" id="refresh">Refresh now</button>
+    <label><input type="checkbox" id="auto" checked /> Auto-refresh every 30s</label>
+    <span id="updated" class="sub" style="margin:0"></span>
+  </div>
+
+  <div class="grid" id="stats">
+    <div class="card"><div class="label">Push events</div><div class="value" id="s-push">—</div></div>
+    <div class="card"><div class="label">GitHub users</div><div class="value" id="s-users">—</div></div>
+    <div class="card"><div class="label">Repositories</div><div class="value" id="s-repos">—</div></div>
+    <div class="card"><div class="label">Last ingested</div><div class="value" id="s-last" style="font-size:0.95rem">—</div></div>
+  </div>
+
+  <h2>Push events</h2>
+  <div class="pager" id="pager" aria-label="Pagination">
+    <button type="button" class="secondary" id="prev" disabled>Previous</button>
+    <button type="button" class="secondary" id="next" disabled>Next</button>
+    <span id="pageInfo">—</span>
+    <label>
+      Per page
+      <select id="perPage" aria-label="Rows per page">
+        <option value="10">10</option>
+        <option value="25" selected>25</option>
+        <option value="50">50</option>
+        <option value="100">100</option>
+      </select>
+    </label>
+  </div>
+  <div class="table-scroll" role="region" aria-label="Push events — scroll horizontally if needed">
+    <table>
+      <thead>
+        <tr>
+          <th>Event ID</th>
+          <th>Repo ID</th>
+          <th>Push ID</th>
+          <th>Ref</th>
+          <th>Actor</th>
+          <th>Repo</th>
+        </tr>
+      </thead>
+      <tbody id="rows"><tr><td colspan="6" style="color:var(--muted)">Loading…</td></tr></tbody>
+    </table>
+  </div>
+
+  <p class="meta">Health: <a href="/up" style="color:var(--accent)">/up</a> · API: <code>/api/v1/stats</code> · <code>/api/v1/push_events?page=1&amp;per_page=25</code></p>
+
+  <script>
+    const banner = document.getElementById("banner");
+    const btn = document.getElementById("refresh");
+    const auto = document.getElementById("auto");
+    const updated = document.getElementById("updated");
+    const prevBtn = document.getElementById("prev");
+    const nextBtn = document.getElementById("next");
+    const pageInfo = document.getElementById("pageInfo");
+    const perPageSel = document.getElementById("perPage");
+    let timer = null;
+    let currentPage = 1;
+
+    function showBanner(msg, ok) {
+      banner.textContent = msg;
+      banner.className = "banner show " + (ok ? "ok" : "err");
+    }
+    function hideBanner() {
+      banner.className = "banner";
+    }
+
+    async function loadStats() {
+      const r = await fetch("/api/v1/stats");
+      if (!r.ok) throw new Error("stats " + r.status);
+      return r.json();
+    }
+
+    async function loadEvents() {
+      const pp = perPageSel.value;
+      const q = new URLSearchParams({ page: String(currentPage), per_page: pp });
+      const r = await fetch("/api/v1/push_events?" + q.toString());
+      if (!r.ok) throw new Error("push_events " + r.status);
+      return r.json();
+    }
+
+    function fmtTime(iso) {
+      if (!iso) return "—";
+      try {
+        const d = new Date(iso);
+        return isNaN(d) ? iso : d.toLocaleString();
+      } catch (_) { return iso; }
+    }
+
+    function updatePager(meta) {
+      const total = meta.total_count ?? 0;
+      const pages = meta.total_pages ?? 1;
+      const page = meta.page ?? 1;
+      currentPage = page;
+      pageInfo.textContent =
+        total === 0
+          ? "No rows"
+          : "Page " + page + " of " + pages + " · " + total + " total";
+      prevBtn.disabled = page <= 1;
+      nextBtn.disabled = page >= pages || total === 0;
+    }
+
+    function renderEventRows(events, tbody) {
+      tbody.innerHTML = "";
+      if (!events.length) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 6;
+        td.style.color = "var(--muted)";
+        td.textContent = "No push events on this page.";
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+        return;
+      }
+      for (const e of events) {
+            const tr = document.createElement("tr");
+            function tdCode(text) {
+              const td = document.createElement("td");
+              const code = document.createElement("code");
+              code.textContent = text == null ? "" : String(text);
+              td.appendChild(code);
+              return td;
+            }
+            function tdText(text) {
+              const td = document.createElement("td");
+              td.textContent = text == null || text === "" ? "—" : String(text);
+              return td;
+            }
+            tr.appendChild(tdCode(e.github_event_id));
+            tr.appendChild(tdText(e.repository_id));
+            tr.appendChild(tdText(e.push_id));
+            tr.appendChild(tdCode(e.ref));
+            tr.appendChild(tdText(e.actor));
+            tr.appendChild(tdText(e.repository));
+            tbody.appendChild(tr);
+      }
+    }
+
+    async function refresh() {
+      btn.disabled = true;
+      prevBtn.disabled = true;
+      nextBtn.disabled = true;
+      hideBanner();
+      try {
+        const [stats, payload] = await Promise.all([loadStats(), loadEvents()]);
+        document.getElementById("s-push").textContent = stats.push_events ?? "0";
+        document.getElementById("s-users").textContent = stats.github_users ?? "0";
+        document.getElementById("s-repos").textContent = stats.github_repositories ?? "0";
+        document.getElementById("s-last").textContent = fmtTime(stats.last_ingested_at);
+
+        const events = payload.items || [];
+        const meta = {
+          page: payload.page,
+          per_page: payload.per_page,
+          total_count: payload.total_count,
+          total_pages: payload.total_pages
+        };
+        updatePager(meta);
+
+        const tbody = document.getElementById("rows");
+        if ((stats.push_events ?? 0) === 0) {
+          tbody.innerHTML = "";
+          const tr = document.createElement("tr");
+          const td = document.createElement("td");
+          td.colSpan = 6;
+          td.style.color = "var(--muted)";
+          td.textContent = "No push events yet. Run ingest.";
+          tr.appendChild(td);
+          tbody.appendChild(tr);
+          pageInfo.textContent = "No rows";
+          prevBtn.disabled = true;
+          nextBtn.disabled = true;
+        } else {
+          renderEventRows(events, tbody);
+        }
+        updated.textContent = "Updated " + new Date().toLocaleTimeString();
+        showBanner("Loaded OK", true);
+        setTimeout(hideBanner, 2000);
+      } catch (err) {
+        showBanner(err.message || String(err), false);
+        document.getElementById("rows").innerHTML = "";
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 6;
+        td.style.color = "var(--err)";
+        td.textContent = "Failed to load. Is the API running?";
+        tr.appendChild(td);
+        document.getElementById("rows").appendChild(tr);
+        pageInfo.textContent = "—";
+        prevBtn.disabled = true;
+        nextBtn.disabled = true;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    prevBtn.addEventListener("click", function () {
+      if (currentPage > 1) {
+        currentPage -= 1;
+        refresh();
+      }
+    });
+    nextBtn.addEventListener("click", function () {
+      currentPage += 1;
+      refresh();
+    });
+    perPageSel.addEventListener("change", function () {
+      currentPage = 1;
+      refresh();
+    });
+
+    btn.addEventListener("click", refresh);
+
+    function schedule() {
+      clearInterval(timer);
+      if (auto.checked) timer = setInterval(refresh, 30000);
+    }
+    auto.addEventListener("change", schedule);
+
+    refresh();
+    schedule();
+  </script>
+</body>
+</html>
